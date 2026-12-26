@@ -134,3 +134,10 @@ def format_odds(odds: float | int | None) -> str:
 
 def score_injuries(items: list[dict]) -> tuple[float, list[str]]:
     impact = 0.0
+    highlights: list[str] = []
+    for item in items:
+        status = item.get("status", "")
+        mult = 1.0 if status == "Out" else (0.7 if status == "Doubtful" else 0.25)
+        w = star_weight_for(item.get("name", ""))
+        impact += w * mult
+        if status in {"Out", "Doubtful"} and (w
