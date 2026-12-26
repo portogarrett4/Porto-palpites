@@ -246,4 +246,129 @@ def scan_selected_leagues(
                     "start_utc": g.get("commence_time", ""),
                     "total": total_pts,
                     "best_angle": best_play,
-                    "away_injuries": injuries.get
+                    "away_injuries": injuries.get(away, []),
+                    "home_injuries": injuries.get(home, []),
+                    "b2b_teams": fatigue,
+                }
+            )
+
+    board.sort(key=lambda x: x["best_angle"]["market_edge_pct"], reverse=True)
+    return board, warnings
+
+
+def generate_ai_breakdown(board_data: list[dict], view_mode: str, api_key: str) -> str:
+    client = genai.Client(api_key=api_key)
+
+    if view_mode == "All Games (Full Breakdown)":
+        scope = (
+            "Write a deep dive for the TOP 5 PLAYS first, then write a concise 2-sentence "
+            "breakdown for EVERY SINGLE REMAINING GAME on the board."
+        )
+    else:
+        scope = (
+            "Write a deep dive for the TOP 5 PLAYS only. Do not repeat the full slate table "
+            "because the app already renders it."
+        )
+
+    prompt = (
+        "You are Porto-palpites, a sharp sports handicapping partner for Garrett and his brothers.\n"
+        "STRICT RULES:\n"
+        "- Never mention money, dollars, bankrolls, units, or bet sizing.\n"
+        "- Weigh (1) market edge vs. sharp no-vig line, (2) Out/Doubtful star injuries that swing team strength,\n"
+        "  and (3) Back-to-Back (B2B) fatigue.\n"
+        f"- {scope}\n\n"
+        "For each game, use:\n"
+        "- **Matchup & League**\n"
+        "- **Lean & Book** | Edge % | Confidence (1-5 stars)\n"
+        "- **Angle**: Sharp, grounded explanation of line value, missing starters, and schedule spots.\n\n"
+        f"SLATE DATA:\n{board_data}"
+    )
+
+    response = client.models.generate_content(
+        model="gemini-3.8-flash",
+        contents=prompt,
+        config=types.GenerateContentConfig(temperature=0.1),
+    )
+    return response.text or "No breakdown returned."
+
+
+top_a, top_b, top_c = st.columns([2.2, 1.3, 0.8])
+with top_a:
+    chosen_leagues = st.multiselect(
+        "Leagues",
+        options=list(SPORTS.keys()),
+        default=["NBA", "NFL", "NCAAB"],
+    )
+with top_b:
+    view_mode = st.radio(
+        "AI Depth",
+        ["Top 5 Deep Dive", "All Games (Full Breakdown)"],
+    )
+with top_c:
+    st.write("")
+    st.write("")
+    if st.button("Clear Cache"):
+        st.cache_data.clear()
+        st.session_state.pop("last_scan", None)
+        st.rerun()
+
+if st.button("Run Porto-palpites Scan", type="primary"):
+    if not chosen_leagues:
+        st.warning("Select at least one league.")
+    else:
+        with st.spinner("Scanning sharp lines, injuries, and B2B spots..."):
+            slate, warnings = scan_selected_leagues(tuple(chosen_leagues), ODDS_API_KEY)
+        for w in warnings:
+            st.warning(w)
+
+        if not slate:
+            st.info("No active spreads returned for the selected leagues right now.")
+        else:
+            with st.spinner("Generating partner breakdown..."):
+                report = generate_ai_breakdown(slate, view_mode, GEMINI_API_KEY)
+            st.session_state["last_scan"] = {
+                "slate": slate,
+                "report": report,
+                "mode": view_mode,
+                "ran_at": datetime.now().strftime("%I:%M %p"),
+            }
+
+scan = st.session_state.get("last_scan")
+if scan:
+    slate = scan["slate"]
+    st.caption(f"Last scan: {scan['ran_at']} • {len(slate)} games loaded")
+
+    st.subheader("Top 5 Board")
+    top5_cols = st.columns(min(5, len(slate)))
+    for idx, game in enumerate(slate[:5]):
+        angle = game["best_angle"]
+        with top5_cols[idx]:
+            st.metric(
+                label=f"#{idx + 1} • {game['league']}",
+                value=angle["pick"],
+                delta=f"{angle['market_edge_pct']:+.2f}% edge",
+            )
+            st.write(f"**{game['matchup']}**")
+            st.caption(f"{angle['book']} {angle['book_odds']} (vs {angle['sharp_book']} {angle['sharp_odds']})")
+
+    st.subheader("All Games on the Slate")
+    table_rows = [
+        {
+            "League": g["league"],
+            "Matchup": g["matchup"],
+            "Lean": g["best_angle"]["pick"],
+            "Book": f"{g['best_angle']['book']} {g['best_angle']['book_odds']}",
+            "Edge %": g["best_angle"]["market_edge_pct"],
+            "Total": g["total"],
+            "B2B": ", ".join(g["b2b_teams"]) if g["b2b_teams"] else "-",
+            "Key Injuries": ", ".join((g["away_injuries"] + g["home_injuries"])[:3]) or "-",
+        }
+        for g in slate
+    ]
+    st.dataframe(table_rows, use_container_width=True, hide_index=True)
+
+    st.subheader("Partner Breakdown")
+    st.markdown(scan["report"])
+
+    with st.expander("Raw JSON Payload"):
+        st.json(slate)
