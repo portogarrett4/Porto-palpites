@@ -5,8 +5,6 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 import streamlit as st
-from google import genai
-from google.genai import types
 
 st.set_page_config(
     page_title="Porto-palpites",
@@ -62,9 +60,7 @@ SPORTS = {
 SHARP_BOOKS = ["pinnacle", "circasports", "lowvig", "betonlineag"]
 PLAYABLE_BOOKS = ["bovada", "draftkings", "fanduel", "betmgm"]
 
-# Tier weights so franchise absences (e.g., Luka) matter way more than bench depth.
 STAR_WEIGHTS = {
-    # NBA Franchise / MVP tier
     "luka doncic": 3.0,
     "nikola jokic": 3.0,
     "shai gilgeous-alexander": 3.0,
@@ -90,7 +86,6 @@ STAR_WEIGHTS = {
     "damian lillard": 2.2,
     "jaylen brown": 2.3,
     "cade cunningham": 2.2,
-    # NFL key starters
     "patrick mahomes": 3.0,
     "josh allen": 3.0,
     "lamar jackson": 3.0,
@@ -139,30 +134,3 @@ def format_odds(odds: float | int | None) -> str:
 
 def score_injuries(items: list[dict]) -> tuple[float, list[str]]:
     impact = 0.0
-    highlights: list[str] = []
-    for item in items:
-        status = item.get("status", "")
-        mult = 1.0 if status == "Out" else (0.7 if status == "Doubtful" else 0.25)
-        w = star_weight_for(item.get("name", ""))
-        impact += w * mult
-        if status in {"Out", "Doubtful"} and (w >= 2.0 or len(highlights) < 2):
-            highlights.append(f"{item['name']} ({status})")
-    return round(impact, 2), highlights[:3]
-
-
-def team_matches(team_a: str, team_b: str) -> bool:
-    a, b = norm_name(team_a), norm_name(team_b)
-    if not a or not b:
-        return False
-    return a == b or a in b or b in a
-
-
-@st.cache_data(ttl=900, show_spinner=False)
-def fetch_injuries_and_b2b(espn_path: str) -> tuple[list[dict], list[str], bool]:
-    injury_teams: list[dict] = []
-    b2b_teams: list[str] = []
-    has_data = False
-
-    try:
-        inj_res = requests.get(
-            f"
