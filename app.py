@@ -44,10 +44,9 @@ if not st.session_state.unlocked:
                 st.error("Invalid passcode.")
     st.stop()
 
-if not ODDS_API_KEY or not GEMINI_API_KEY:
+if not ODDS_API_KEY:
     st.error(
-        "Missing API keys in Streamlit Secrets. Add `ODDS_API_KEY` and "
-        "`GEMINI_API_KEY` (and optional `FAMILY_PIN`), then reboot the app."
+        "Missing ODDS_API_KEY in Streamlit Secrets. Add it and reboot the app."
     )
     st.stop()
 
@@ -325,11 +324,21 @@ if st.button("Run Porto-palpites Scan", type="primary"):
         if not slate:
             st.info("No active spreads returned for the selected leagues right now.")
         else:
-            with st.spinner("Generating partner breakdown..."):
-                report = generate_ai_breakdown(slate, view_mode, GEMINI_API_KEY)
+            report = ""
+            ai_error = ""
+            if not GEMINI_API_KEY:
+                ai_error = "GEMINI_API_KEY not set in Streamlit Secrets."
+            else:
+                try:
+                    with st.spinner("Generating partner breakdown..."):
+                        report = generate_ai_breakdown(slate, view_mode, GEMINI_API_KEY)
+                except Exception as exc:
+                    ai_error = str(exc)
+
             st.session_state["last_scan"] = {
                 "slate": slate,
                 "report": report,
+                "ai_error": ai_error,
                 "mode": view_mode,
                 "ran_at": datetime.now().strftime("%I:%M %p"),
             }
@@ -369,7 +378,13 @@ if scan:
     st.dataframe(table_rows, use_container_width=True, hide_index=True)
 
     st.subheader("Partner Breakdown")
-    st.markdown(scan["report"])
+    if scan.get("ai_error"):
+        st.warning(
+            f"AI breakdown skipped due to Gemini auth error ({scan['ai_error']}). "
+            "Top 5 Board and All Games table are still live."
+        )
+    elif scan.get("report"):
+        st.markdown(scan["report"])
 
     with st.expander("Raw JSON Payload"):
         st.json(slate)
