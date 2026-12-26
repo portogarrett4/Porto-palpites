@@ -16,15 +16,16 @@ st.set_page_config(
 def get_secret(key: str, default: str = "") -> str:
     try:
         if key in st.secrets:
-            return str(st.secrets[key])
+            return str(st.secrets[key]).strip()
     except Exception:
         pass
-    return os.getenv(key, default)
+    return os.getenv(key, default).strip()
 
 
 ODDS_API_KEY = get_secret("ODDS_API_KEY")
 GEMINI_API_KEY = get_secret("GEMINI_API_KEY")
 FAMILY_PIN = get_secret("FAMILY_PIN", "210")
+GEMINI_MODEL = get_secret("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 st.title("🎯 Porto-palpites")
 st.caption("Market Edge • Out/Doubtful Star Flags • Back-to-Back Fatigue • Full Slate + Top 5")
@@ -36,7 +37,7 @@ if not st.session_state.unlocked:
     with st.form("pin_gate"):
         pin_input = st.text_input("Porto Family Passcode", type="password")
         if st.form_submit_button("Unlock Board", type="primary"):
-            if pin_input == FAMILY_PIN:
+            if pin_input.strip() == FAMILY_PIN:
                 st.session_state.unlocked = True
                 st.rerun()
             else:
@@ -285,7 +286,7 @@ def generate_ai_breakdown(board_data: list[dict], view_mode: str, api_key: str) 
     )
 
     response = client.models.generate_content(
-        model="gemini-3.8-flash",
+        model=GEMINI_MODEL,
         contents=prompt,
         config=types.GenerateContentConfig(temperature=0.1),
     )
